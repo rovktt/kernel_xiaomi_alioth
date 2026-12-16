@@ -1,4 +1,4 @@
-Name: Build K40 SukiSU-Nova Kernel
+name: Build K40 SukiSU-Nova Kernel
 
 on:
   workflow_dispatch:
