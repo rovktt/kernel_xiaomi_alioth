@@ -29,7 +29,6 @@ jobs:
           ln -sf "$(pwd)/KernelSU/kernel" drivers/kernelsu
           grep -q "kernelsu" drivers/Makefile || echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
           grep -q "kernelsu" drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
-          # 修复 4.19 内核缺少 linux/static_call.h 头文件导致的编译中断
           sed -i 's|#include <linux/static_call.h>|#include <linux/jump_label.h>|g' drivers/kernelsu/kernel_includes.h
           test -f "drivers/kernelsu/Kconfig" || exit 1
 
@@ -38,7 +37,7 @@ jobs:
           export ARCH=arm64 SUBARCH=arm64
           ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           make -j2 $ARGS alioth_defconfig
-          ./scripts/config --file out/.config -e CONFIG_KPM
+          ./scripts/config --file out/.config -e CONFIG_KPM -d CONFIG_KSU_SUSFS
           make -j2 $ARGS olddefconfig
           make -j3 $ARGS KCFLAGS="-Wno-default-const-init-field-unsafe -Wno-default-const-init-var-unsafe" || \
             make -j1 $ARGS KCFLAGS="-Wno-default-const-init-field-unsafe -Wno-default-const-init-var-unsafe"
