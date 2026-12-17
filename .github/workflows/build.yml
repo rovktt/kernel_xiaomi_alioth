@@ -10,88 +10,49 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout kernel source
+      - name: Checkout source
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
-      - name: Install build dependencies
+      - name: Install tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get update && sudo apt-get install -y \
             git curl wget bc bison flex libssl-dev libelf-dev \
-            lz4 xz-utils zstd python3 make ninja-build \
-            clang lld llvm binutils \
+            lz4 xz-utils zstd python3 make ninja-build clang lld llvm \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi zip
 
       - name: Setup SukiSU-Nova
         run: |
           SUB="raw"
           DOM="githubusercontent.com"
-          curl -LSs "https://${SUB}.${DOM}/SukiSU-Nova/SukiSU-Nova/main/kernel/setup.sh" | bash -s main
-          test -d "KernelSU" || { echo "Error: SukiSU-Nova setup failed!"; exit 1; }
+          curl -LSs "https://${SUB}.${DOM}/SukiSU-Nova/SukiSU-Nova/main/kernel/setup.sh" | bash -s builtin
+          test -d "KernelSU" || exit 1
 
-      - name: Build kernel
+      - name: Compile kernel
         run: |
-          export ARCH=arm64
-          export SUBARCH=arm64
-          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
-            alioth_defconfig
-          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-default-const-init-field-unsafe -Wno-default-const-init-var-unsafe"
+          export ARCH=arm64 SUBARCH=arm64
+          ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+          make -j$(nproc) $ARGS alioth_defconfig
+          ./scripts/config --file out/.config -e CONFIG_KPM
+          make -j$(nproc) $ARGS olddefconfig
+          make -j$(nproc) $ARGS KCFLAGS="-Wno-default-const-init-field-unsafe -Wno-default-const-init-var-unsafe"
 
-      - name: Package AnyKernel3 zip
+      - name: Package AK3
         run: |
-          ls -lh out/arch/arm64/boot/
-          GH_HOST="github.com"
-          git clone --depth=1 "https://${GH_HOST}/osm0sis/AnyKernel3.git" anykernel
-          
-          # 1. 清理 AnyKernel3 模板自带的示例补丁，避免干扰 MIUI 14 ramdisk
-          rm -rf anykernel/ramdisk/* anykernel/patch/* anykernel/modules/*
-          
-          # 2. 拷贝编译生成的内核镜像
-          if [ -f "out/arch/arm64/boot/Image.gz-dtb" ]; then
-            cp out/arch/arm64/boot/Image.gz-dtb anykernel/
-          elif [ -f "out/arch/arm64/boot/Image.gz" ]; then
-            cp out/arch/arm64/boot/Image.gz anykernel/
-          elif [ -f "out/arch/arm64/boot/Image" ]; then
-            cp out/arch/arm64/boot/Image anykernel/
-          else
-            echo "No kernel image found in out/arch/arm64/boot/"
-            exit 1
-          fi
-          
-          # 3. 合并独立的 dtb（如存在），严格跳过 dtbo.img 以保护 MIUI 14 原厂触摸和屏幕驱动
-          if [ -f "out/arch/arm64/boot/dtb.img" ]; then
-            cp out/arch/arm64/boot/dtb.img anykernel/
-          elif [ -f "out/arch/arm64/boot/dtb" ]; then
-            cp out/arch/arm64/boot/dtb anykernel/
-          elif [ -d "out/arch/arm64/boot/dts/vendor/qcom" ]; then
-            find out/arch/arm64/boot/dts/vendor/qcom -name '*.dtb' -exec cat {} + > anykernel/dtb
-          fi
+          GH="github.com"
+          git clone --depth=1 "https://${GH}/osm0sis/AnyKernel3.git" ak3
+          rm -rf ak3/ramdisk/* ak3/patch/* ak3/modules/*
+          cp out/arch/arm64/boot/Image ak3/
+          sed -i 's/kernel\.string=.*/kernel.string=SukiSU-Nova-alioth/' ak3/anykernel.sh
+          sed -i 's/do\.devicecheck=.*/do.devicecheck=1/' ak3/anykernel.sh
+          sed -i 's/device\.name1=.*/device.name1=alioth/' ak3/anykernel.sh
+          sed -i 's/device\.name2=.*/device.name2=aliothin/' ak3/anykernel.sh
+          sed -i 's|BLOCK=.*;|BLOCK=auto;|g' ak3/anykernel.sh
+          sed -i 's|IS_SLOT_DEVICE=.*;|IS_SLOT_DEVICE=auto;|g' ak3/anykernel.sh
+          cd ak3 && zip -r9 ../alioth-sukisu-nova.zip * -x '*.git*' 'README.md' '*placeholder'
 
-          # 4. 修改 anykernel.sh 适配红米 K40 (alioth) 及 A/B 动态分区
-          sed -i 's/kernel\.string=.*/kernel.string=SukiSU-Nova Kernel for alioth/' anykernel/anykernel.sh
-          sed -i 's/do\.devicecheck=.*/do.devicecheck=1/' anykernel/anykernel.sh
-          sed -i 's/device\.name1=.*/device.name1=alioth/' anykernel/anykernel.sh
-          sed -i 's/device\.name2=.*/device.name2=aliothin/' anykernel/anykernel.sh
-          sed -i 's/device\.name3=.*/device.name3=/' anykernel/anykernel.sh
-          sed -i 's/device\.name4=.*/device.name4=/' anykernel/anykernel.sh
-          sed -i 's|BLOCK=.*;|BLOCK=auto;|g' anykernel/anykernel.sh
-          sed -i 's|IS_SLOT_DEVICE=.*;|IS_SLOT_DEVICE=auto;|g' anykernel/anykernel.sh
-
-          # 5. 打印核对修改后的配置
-          echo "=== Verified anykernel.sh config ==="
-          grep -E 'kernel\.string|do\.devicecheck|device\.name|BLOCK=|IS_SLOT_DEVICE=' anykernel/anykernel.sh
-
-          # 6. 打包生成卡刷包
-          cd anykernel && zip -r9 ../alioth-sukisu-nova.zip * -x '*.git*' 'README.md' '*placeholder'
-
-      - name: Upload artifact
+      - name: Upload zip
         uses: actions/upload-artifact@v4
         with:
           name: alioth-sukisu-nova-kernel
