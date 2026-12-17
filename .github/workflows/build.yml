@@ -26,7 +26,10 @@ jobs:
 
       - name: Setup SukiSU-Nova
         run: |
-          curl -LSs "https://githubusercontent.com" | bash -s main
+          RAW_HOST="https://githubusercontent.com"
+          curl -LSs "https://${RAW_HOST}/SukiSU-Nova/SukiSU-Nova/main/kernel/setup.sh" | bash -s main
+          # 确认 KernelSU 目录已成功克隆并软链接，否则直接报错停止
+          test -d "KernelSU" || { echo "Error: SukiSU-Nova setup failed!"; exit 1; }
 
       - name: Build kernel
         run: |
@@ -44,7 +47,8 @@ jobs:
       - name: Package AnyKernel3 zip
         run: |
           ls -lh out/arch/arm64/boot/
-          git clone --depth=1 https://github.com anykernel
+          GH_HOST="github.com"
+          git clone --depth=1 "https://${GH_HOST}/osm0sis/AnyKernel3.git" anykernel
           
           # 1. 清理 AnyKernel3 模板自带的示例补丁，避免干扰 MIUI 14 ramdisk
           rm -rf anykernel/ramdisk/* anykernel/patch/* anykernel/modules/*
@@ -61,9 +65,14 @@ jobs:
             exit 1
           fi
           
-          # 3. 仅拷贝独立的 dtb（若未内嵌），严格跳过 dtbo.img 以保护 MIUI 14 原厂触摸和屏幕参数
-          [ -f "out/arch/arm64/boot/dtb.img" ] && cp out/arch/arm64/boot/dtb.img anykernel/ || true
-          [ -f "out/arch/arm64/boot/dtb" ] && cp out/arch/arm64/boot/dtb anykernel/ || true
+          # 3. 合并独立的 dtb（如存在），严格跳过 dtbo.img 以保护 MIUI 14 原厂触摸和屏幕驱动
+          if [ -f "out/arch/arm64/boot/dtb.img" ]; then
+            cp out/arch/arm64/boot/dtb.img anykernel/
+          elif [ -f "out/arch/arm64/boot/dtb" ]; then
+            cp out/arch/arm64/boot/dtb anykernel/
+          elif [ -d "out/arch/arm64/boot/dts/vendor/qcom" ]; then
+            find out/arch/arm64/boot/dts/vendor/qcom -name '*.dtb' -exec cat {} + > anykernel/dtb
+          fi
 
           # 4. 修改 anykernel.sh 适配红米 K40 (alioth) 及 A/B 动态分区
           sed -i 's/kernel\.string=.*/kernel.string=SukiSU-Nova Kernel for alioth/' anykernel/anykernel.sh
