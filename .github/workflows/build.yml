@@ -56,9 +56,11 @@ jobs:
             exit 1
           fi
           [ -f "out/arch/arm64/boot/dtb.img" ] && cp out/arch/arm64/boot/dtb.img anykernel/ || true
+          sed -i 's/^kernel\.string=.*/kernel.string=SukiSU-Nova Kernel for alioth/' anykernel/anykernel.sh
           sed -i 's/^device\.name1=.*/device.name1=alioth/' anykernel/anykernel.sh
           sed -i 's/^device\.name2=.*/device.name2=aliothin/' anykernel/anykernel.sh
           sed -i 's/^do\.devicecheck=.*/do.devicecheck=1/' anykernel/anykernel.sh
+          sed -i 's|^block=.*|block=/dev/block/by-name/boot;|' anykernel/anykernel.sh
           cd anykernel && zip -r9 ../alioth-sukisu-nova.zip * -x '*.git*'
 
       - name: Upload artifact
