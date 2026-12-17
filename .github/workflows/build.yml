@@ -24,10 +24,12 @@ jobs:
 
       - name: Setup SukiSU-Nova
         run: |
-          SUB="raw"
-          DOM="githubusercontent.com"
-          curl -LSs "https://${SUB}.${DOM}/SukiSU-Nova/SukiSU-Nova/main/kernel/setup.sh" | bash -s builtin
-          test -d "KernelSU" || exit 1
+          GH="github.com"
+          git clone --depth=1 -b builtin "https://${GH}/SukiSU-Nova/SukiSU-Nova.git" KernelSU
+          ln -sf "$(pwd)/KernelSU/kernel" drivers/kernelsu
+          grep -q "kernelsu" drivers/Makefile || echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
+          grep -q "kernelsu" drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          test -f "drivers/kernelsu/Kconfig" || exit 1
 
       - name: Compile kernel
         run: |
