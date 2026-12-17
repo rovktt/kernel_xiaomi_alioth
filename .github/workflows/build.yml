@@ -26,7 +26,7 @@ jobs:
 
       - name: Setup SukiSU-Nova
         run: |
-          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/main/kernel/setup.sh" | bash -s main
+          curl -LSs "https://githubusercontent.com" | bash -s main
 
       - name: Build kernel
         run: |
@@ -44,7 +44,12 @@ jobs:
       - name: Package AnyKernel3 zip
         run: |
           ls -lh out/arch/arm64/boot/
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
+          git clone --depth=1 https://github.com anykernel
+          
+          # 1. 清理 AnyKernel3 模板自带的示例补丁，避免干扰 MIUI 14 ramdisk
+          rm -rf anykernel/ramdisk/* anykernel/patch/* anykernel/modules/*
+          
+          # 2. 拷贝编译生成的内核镜像
           if [ -f "out/arch/arm64/boot/Image.gz-dtb" ]; then
             cp out/arch/arm64/boot/Image.gz-dtb anykernel/
           elif [ -f "out/arch/arm64/boot/Image.gz" ]; then
@@ -55,14 +60,27 @@ jobs:
             echo "No kernel image found in out/arch/arm64/boot/"
             exit 1
           fi
+          
+          # 3. 仅拷贝独立的 dtb（若未内嵌），严格跳过 dtbo.img 以保护 MIUI 14 原厂触摸和屏幕参数
           [ -f "out/arch/arm64/boot/dtb.img" ] && cp out/arch/arm64/boot/dtb.img anykernel/ || true
-          sed -i 's/^kernel\.string=.*/kernel.string=SukiSU-Nova Kernel for alioth/' anykernel/anykernel.sh
-          sed -i 's/^device\.name1=.*/device.name1=alioth/' anykernel/anykernel.sh
-          sed -i 's/^device\.name2=.*/device.name2=aliothin/' anykernel/anykernel.sh
-          sed -i 's/^do\.devicecheck=.*/do.devicecheck=1/' anykernel/anykernel.sh
-          sed -i 's|/dev/block/platform/omap/omap_hsmmc.0/by-name/boot|/dev/block/by-name/boot|g' anykernel/anykernel.sh
-          grep -i 'block=' anykernel/anykernel.sh
-          cd anykernel && zip -r9 ../alioth-sukisu-nova.zip * -x '*.git*'
+          [ -f "out/arch/arm64/boot/dtb" ] && cp out/arch/arm64/boot/dtb anykernel/ || true
+
+          # 4. 修改 anykernel.sh 适配红米 K40 (alioth) 及 A/B 动态分区
+          sed -i 's/kernel\.string=.*/kernel.string=SukiSU-Nova Kernel for alioth/' anykernel/anykernel.sh
+          sed -i 's/do\.devicecheck=.*/do.devicecheck=1/' anykernel/anykernel.sh
+          sed -i 's/device\.name1=.*/device.name1=alioth/' anykernel/anykernel.sh
+          sed -i 's/device\.name2=.*/device.name2=aliothin/' anykernel/anykernel.sh
+          sed -i 's/device\.name3=.*/device.name3=/' anykernel/anykernel.sh
+          sed -i 's/device\.name4=.*/device.name4=/' anykernel/anykernel.sh
+          sed -i 's|BLOCK=.*;|BLOCK=auto;|g' anykernel/anykernel.sh
+          sed -i 's|IS_SLOT_DEVICE=.*;|IS_SLOT_DEVICE=auto;|g' anykernel/anykernel.sh
+
+          # 5. 打印核对修改后的配置
+          echo "=== Verified anykernel.sh config ==="
+          grep -E 'kernel\.string|do\.devicecheck|device\.name|BLOCK=|IS_SLOT_DEVICE=' anykernel/anykernel.sh
+
+          # 6. 打包生成卡刷包
+          cd anykernel && zip -r9 ../alioth-sukisu-nova.zip * -x '*.git*' 'README.md' '*placeholder'
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
